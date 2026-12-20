@@ -43,13 +43,7 @@
 					<string>$(PRODUCT_MODULE_NAME).SceneDelegate</string>
 					<key>UISceneStoryboardFile</key>
 					<string>Main</string>
-					<key>NSPhotoLibraryUsageDescription</key>
-	<string>用于导入要编辑的图片</string>
-	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>用于把导出图片保存到相册</string>
-	<key>NSCameraUsageDescription</key>
-	<string>用于拍照导入要编辑的图片</string>
-</dict>
+				</dict>
 			</array>
 		</dict>
 	</dict>
@@ -72,5 +66,11 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>用于导入要编辑的图片</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>用于把导出图片保存到相册</string>
+	<key>NSCameraUsageDescription</key>
+	<string>用于拍照导入要编辑的图片</string>
 </dict>
 </plist>

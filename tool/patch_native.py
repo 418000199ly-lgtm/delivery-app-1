@@ -64,8 +64,8 @@ def patch_ios() -> None:
     for key, value in additions.items():
         if key not in text:
             text = text.replace(
-                "</dict>",
-                f"\t<key>{key}</key>\n\t<string>{value}</string>\n</dict>", 1)
+                "</dict>\n</plist>",
+                f"\t<key>{key}</key>\n\t<string>{value}</string>\n</dict>\n</plist>", 1)
     text = text.replace("<string>Image Text Editor</string>",
                         "<string>图片文字编辑器</string>")
     plist.write_text(text)
