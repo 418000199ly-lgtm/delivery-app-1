@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:gal/gal.dart';
 import 'package:image/image.dart' as img;
 
+import 'bill_fields.dart';
 import 'image_ops.dart';
 import 'models.dart';
 import 'ocr_service.dart';
@@ -24,8 +25,11 @@ class _Snapshot {
 }
 
 class EditorPage extends StatefulWidget {
-  const EditorPage({super.key, required this.meta});
+  const EditorPage({super.key, required this.meta, this.autoOcr = false});
   final ProjectMeta meta;
+
+  /// 上传新图片后自动识别，不需手动点按钮；识别失败才提示手动处理。
+  final bool autoOcr;
   @override
   State<EditorPage> createState() => _EditorPageState();
 }
@@ -58,6 +62,11 @@ class _EditorPageState extends State<EditorPage> {
   Rect _layerRectStart = Rect.zero;
   // 裁剪（比例 0..1）
   double _cropL = 0, _cropT = 0, _cropR = 1, _cropB = 1;
+  // 账单字段（识别为支付账单时非空）：只查看/定位/脱敏，不改证明信息。
+  List<BillField> _billFields = [];
+  String? _billSelectedKey;
+  MaskMode _maskMode = MaskMode.mosaic;
+  final Set<String> _maskedKeys = {};
 
   final List<_Snapshot> _undo = [];
   final List<_Snapshot> _redo = [];
@@ -110,6 +119,10 @@ class _EditorPageState extends State<EditorPage> {
       _status = '打开工程失败：$e';
     }
     if (mounted) setState(() => _loading = false);
+    if (widget.autoOcr && _bg != null) {
+      // 上传后自动识别；失败在 _runOcr 内提示手动处理。
+      WidgetsBinding.instance.addPostFrameCallback((_) => _runOcr());
+    }
   }
 
   Future<void> _refreshBgUi() async {
@@ -219,7 +232,14 @@ class _EditorPageState extends State<EditorPage> {
           originalRect: rect,
         ));
       }
-      _toast('${result.engine}：识别到 ${result.blocks.length} 处文字，点选即可修改。');
+      _billFields = extractBillFields(result.blocks);
+      _billSelectedKey = null;
+      _maskedKeys.clear();
+      if (_billFields.isNotEmpty) {
+        _toast('已识别为支付账单，提取 ${_billFields.length} 个字段。点字段可定位，可打码脱敏；证明信息不可修改。');
+      } else {
+        _toast('${result.engine}：识别到 ${result.blocks.length} 处文字，点选即可修改。');
+      }
       _scheduleSave();
     } on OcrUnavailable catch (e) {
       _toast(e.message);
@@ -239,7 +259,17 @@ class _EditorPageState extends State<EditorPage> {
     await _refreshBgUi();
   }
 
+  bool _isProofLayer(TextLayer layer) {
+    if (_billFields.isEmpty) return false;
+    final r = layer.originalRect ?? layer.rect;
+    return _billFields.any((f) => f.valueRect.overlaps(r));
+  }
+
   Future<void> _editText(TextLayer layer) async {
+    if (_isProofLayer(layer)) {
+      _toast('这是账单证明信息，不能修改；可打码、模糊或遮挡脱敏。');
+      return;
+    }
     final controller = TextEditingController(text: layer.text);
     final fontLabel = switch (layer.fontFamily) {
       'serif' => '宋体',
@@ -342,6 +372,10 @@ class _EditorPageState extends State<EditorPage> {
   }
 
   Future<void> _deleteLayer(TextLayer layer, {required bool repair}) async {
+    if (_isProofLayer(layer)) {
+      _toast('账单证明信息不能删除改值，请用字段打码脱敏。');
+      return;
+    }
     _pushHistory();
     if (repair) await _ensureRepaired(layer);
     _layers.removeWhere((l) => l.id == layer.id);
@@ -361,6 +395,71 @@ class _EditorPageState extends State<EditorPage> {
     await _ensureRepaired(layer);
     _toast('已用${_repairMode.label}修复该文字区域背景。');
     _scheduleSave();
+  }
+
+  // ---------- 账单字段脱敏 ----------
+  Future<void> _maskField(BillField field) async {
+    if (_bg == null) return;
+    _pushHistory();
+    _bg = maskRegion(_bg!, field.valueRect, _maskMode);
+    _maskedKeys.add(field.key);
+    _billSelectedKey = field.key;
+    _ensureDesensitizedMark();
+    await _refreshBgUi();
+    _scheduleSave();
+    _toast('已对「${field.label}」${_maskMode.label}，原图保留，导出为脱敏处理版本。');
+  }
+
+  Future<void> _maskSensitive() async {
+    if (_bg == null) return;
+    _pushHistory();
+    for (final f in _billFields.where((f) => f.sensitive)) {
+      _bg = maskRegion(_bg!, f.valueRect, _maskMode);
+      _maskedKeys.add(f.key);
+    }
+    _ensureDesensitizedMark();
+    await _refreshBgUi();
+    _scheduleSave();
+    _toast('已隐藏交易单号、商户单号等隐私字段，导出为脱敏处理版本。');
+  }
+
+  /// 脱敏版明确标记：顶部加「脱敏处理版本」文字层，导出保留。
+  void _ensureDesensitizedMark() {
+    if (_layers.any((l) => l.source == 'mark')) return;
+    final fs = (_w / 22).clamp(24, 90).toDouble();
+    _layers.add(TextLayer(
+      id: newId(),
+      text: '脱敏处理版本',
+      rect: Rect.fromLTWH(_w * 0.04, _h * 0.015, fs * 6.2, fs * 1.4),
+      fontSize: fs,
+      colorValue: 0xFFD32F2F,
+      bold: true,
+      source: 'mark',
+      repaired: true,
+    ));
+  }
+
+  Future<void> _addWatermark() async {
+    _pushHistory();
+    final fs = (_w / 18).clamp(28, 120).toDouble();
+    final layer = TextLayer(
+      id: newId(),
+      text: '说明水印',
+      rect: Rect.fromCenter(
+          center: Offset(_w / 2, _h * 0.92),
+          width: fs * 4.4,
+          height: fs * 1.4),
+      fontSize: fs,
+      colorValue: 0xFF757575,
+      bold: true,
+      align: TextAlign.center,
+      repaired: true,
+    );
+    _layers.add(layer);
+    _selectedId = layer.id;
+    setState(() {});
+    _scheduleSave();
+    _toast('已添加说明水印，双击可改文字，拖动可移动。');
   }
 
   // ---------- 画布变换 ----------
@@ -616,6 +715,7 @@ class _EditorPageState extends State<EditorPage> {
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.bodySmall),
                 ),
+              if (_billFields.isNotEmpty) _buildBillPanel(),
               _buildModePanel(),
               if (selected != null && _mode == ToolMode.select)
                 _buildPropertyPanel(selected),
@@ -697,6 +797,12 @@ class _EditorPageState extends State<EditorPage> {
             compare: _compare,
             crop: Rect.fromLTRB(_cropL, _cropT, _cropR, _cropB),
             styleFor: _styleFor,
+            highlightRect: () {
+              for (final f in _billFields) {
+                if (f.key == _billSelectedKey) return f.valueRect;
+              }
+              return null;
+            }(),
           ),
         ),
       );
@@ -1080,6 +1186,76 @@ class _EditorPageState extends State<EditorPage> {
     );
   }
 
+  Widget _buildBillPanel() {
+    return Container(
+      constraints: const BoxConstraints(maxHeight: 196),
+      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+          child: Row(children: [
+            const Icon(Icons.receipt_long, size: 18),
+            const SizedBox(width: 6),
+            const Expanded(
+              child: Text('账单字段（点选定位，证明信息不可修改，可脱敏）',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+            ),
+            for (final m in MaskMode.values)
+              Padding(
+                padding: const EdgeInsets.only(left: 4),
+                child: ChoiceChip(
+                  label: Text(m.label, style: const TextStyle(fontSize: 12)),
+                  selected: _maskMode == m,
+                  onSelected: (_) => setState(() => _maskMode = m),
+                ),
+              ),
+          ]),
+        ),
+        Flexible(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              for (final f in _billFields)
+                ListTile(
+                  dense: true,
+                  selected: f.key == _billSelectedKey,
+                  title: Text(f.label, style: const TextStyle(fontSize: 13)),
+                  subtitle: Text(
+                    _maskedKeys.contains(f.key) ? '已脱敏' : f.value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: FilledButton.tonal(
+                    onPressed: _busy ? null : () => _maskField(f),
+                    child: Text(_maskMode.label),
+                  ),
+                  onTap: () => setState(() => _billSelectedKey = f.key),
+                ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+          child: Row(children: [
+            Expanded(
+              child: FilledButton.icon(
+                onPressed: _busy ? null : _maskSensitive,
+                icon: const Icon(Icons.visibility_off),
+                label: const Text('一键隐藏隐私字段'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton.icon(
+              onPressed: _addWatermark,
+              icon: const Icon(Icons.water_drop_outlined),
+              label: const Text('加说明水印'),
+            ),
+          ]),
+        ),
+      ]),
+    );
+  }
+
   Widget _buildToolbar() {
     Widget btn(IconData icon, String label, VoidCallback? onTap,
             {bool active = false}) =>
@@ -1143,6 +1319,7 @@ class _CanvasPainter extends CustomPainter {
     required this.compare,
     required this.crop,
     required this.styleFor,
+    this.highlightRect,
   });
   final ui.Image bg;
   final ui.Image? original;
@@ -1154,6 +1331,7 @@ class _CanvasPainter extends CustomPainter {
   final double compare;
   final Rect crop;
   final TextStyle Function(TextLayer, double) styleFor;
+  final Rect? highlightRect;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1199,6 +1377,18 @@ class _CanvasPainter extends CustomPainter {
             paint);
         canvas.restore();
       }
+    }
+    // 账单字段定位高亮
+    if (highlightRect != null) {
+      final r = highlightRect!.inflate(8 / fit.scale);
+      canvas.drawRect(
+          r, Paint()..color = Colors.red.withValues(alpha: 0.14));
+      canvas.drawRect(
+          r,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 4 / fit.scale
+            ..color = Colors.red);
     }
     // 原图对比：左侧显示原图
     if (mode == ToolMode.compare && original != null) {

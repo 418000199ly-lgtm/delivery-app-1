@@ -10,6 +10,7 @@ import 'editor.dart';
 import 'image_ops.dart';
 import 'models.dart';
 import 'project_store.dart';
+import 'simulated_bill.dart';
 
 void main() => runApp(const ImageTextEditorApp());
 
@@ -75,9 +76,11 @@ class _HomePageState extends State<HomePage> {
     return meta;
   }
 
-  Future<void> _open(ProjectMeta meta) async {
+  Future<void> _open(ProjectMeta meta, {bool autoOcr = false}) async {
     await Navigator.push(
-        context, MaterialPageRoute(builder: (_) => EditorPage(meta: meta)));
+        context,
+        MaterialPageRoute(
+            builder: (_) => EditorPage(meta: meta, autoOcr: autoOcr)));
     _refresh();
   }
 
@@ -90,7 +93,7 @@ class _HomePageState extends State<HomePage> {
       final bytes = await file.readAsBytes();
       final meta = await _createProject(
           bytes, file.name.isEmpty ? '图片工程' : file.name);
-      await _open(meta);
+      await _open(meta, autoOcr: true);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -141,7 +144,7 @@ class _HomePageState extends State<HomePage> {
       final data = await image.toByteData(format: ui.ImageByteFormat.png);
       final meta = await _createProject(
           data!.buffer.asUint8List(), '模拟海报（测试数据）');
-      await _open(meta);
+      await _open(meta, autoOcr: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -179,9 +182,18 @@ class _HomePageState extends State<HomePage> {
               icon: const Icon(Icons.science),
               label: const Text('打开模拟海报（测试数据）'),
             ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const SimulatedBillPage()),
+              ),
+              icon: const Icon(Icons.receipt_long),
+              label: const Text('模拟账单模板（非真实交易凭证）'),
+            ),
             const SizedBox(height: 8),
             const Text(
-              '适用于普通照片、海报、宣传图和个人素材。原图只读不被覆盖，编辑以图层方式进行。',
+              '上传后自动识别文字。普通照片、海报可改字；支付账单自动提取字段，可打码脱敏，证明信息不可修改。原图只读不被覆盖。',
               style: TextStyle(fontSize: 12, color: Colors.grey),
             ),
           ]),
