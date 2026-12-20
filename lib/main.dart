@@ -88,8 +88,8 @@ class _HomePageState extends State<HomePage> {
       final file = await _picker.pickImage(source: source);
       if (file == null) return;
       final bytes = await file.readAsBytes();
-      final meta =
-          await _createProject(bytes, file.name.isEmpty ? '图片工程' : file.name);
+      final meta = await _createProject(
+          bytes, file.name.isEmpty ? '图片工程' : file.name);
       await _open(meta);
     } catch (e) {
       if (mounted) {
@@ -139,8 +139,8 @@ class _HomePageState extends State<HomePage> {
       drawText('本图为模拟数据，仅供功能测试', 1180, 36, const Color(0xFF999999));
       final image = await recorder.endRecording().toImage(w, h);
       final data = await image.toByteData(format: ui.ImageByteFormat.png);
-      final meta =
-          await _createProject(data!.buffer.asUint8List(), '模拟海报（测试数据）');
+      final meta = await _createProject(
+          data!.buffer.asUint8List(), '模拟海报（测试数据）');
       await _open(meta);
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -200,16 +200,12 @@ class _HomePageState extends State<HomePage> {
                         builder: (context, snap) {
                           if (!snap.hasData) {
                             return const SizedBox(
-                                width: 56,
-                                height: 56,
-                                child: Icon(Icons.image));
+                                width: 56, height: 56, child: Icon(Icons.image));
                           }
                           return ClipRRect(
                             borderRadius: BorderRadius.circular(8),
                             child: Image.file(snap.data!,
-                                width: 56,
-                                height: 56,
-                                fit: BoxFit.cover,
+                                width: 56, height: 56, fit: BoxFit.cover,
                                 errorBuilder: (_, __, ___) =>
                                     const Icon(Icons.broken_image)),
                           );

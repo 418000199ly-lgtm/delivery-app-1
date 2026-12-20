@@ -79,8 +79,10 @@ int sampleTextColor(img.Image image, ui.Rect rect, int bgArgb) {
           (p.b.toInt() - bgB).abs();
       if (d > bestDist) {
         bestDist = d;
-        best =
-            0xFF000000 | (p.r.toInt() << 16) | (p.g.toInt() << 8) | p.b.toInt();
+        best = 0xFF000000 |
+            (p.r.toInt() << 16) |
+            (p.g.toInt() << 8) |
+            p.b.toInt();
       }
     }
   }
@@ -242,24 +244,20 @@ img.Image manualBrush(img.Image src, ui.Offset center, double radius) {
   final image = img.Image.from(src);
   final cx = center.dx.round(), cy = center.dy.round();
   final r = radius.round().clamp(2, 400);
-  final rs = <int>[], gs = <int>[], bs = <int>[];
+  var sr = 0, sg = 0, sb = 0, n = 0;
   for (var a = 0; a < 36; a++) {
     final ang = a * math.pi / 18;
     final x = (cx + math.cos(ang) * (r + 4)).round();
     final y = (cy + math.sin(ang) * (r + 4)).round();
     if (x < 0 || y < 0 || x >= src.width || y >= src.height) continue;
     final p = src.getPixel(x, y);
-    rs.add(p.r.toInt());
-    gs.add(p.g.toInt());
-    bs.add(p.b.toInt());
+    sr += p.r.toInt();
+    sg += p.g.toInt();
+    sb += p.b.toInt();
+    n++;
   }
-  if (rs.isEmpty) return image;
-  int median(List<int> v) {
-    v.sort();
-    return v[v.length ~/ 2];
-  }
-
-  final fr = median(rs), fg = median(gs), fb = median(bs);
+  if (n == 0) return image;
+  final fr = sr ~/ n, fg = sg ~/ n, fb = sb ~/ n;
   for (var y = cy - r; y <= cy + r; y++) {
     for (var x = cx - r; x <= cx + r; x++) {
       if (x < 0 || y < 0 || x >= image.width || y >= image.height) continue;

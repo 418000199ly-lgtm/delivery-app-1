@@ -34,8 +34,8 @@ class OcrService {
       throw OcrUnavailable('当前平台不支持文字识别，可手动添加文字编辑。');
     }
     try {
-      final raw = await _channel
-          .invokeListMethod<dynamic>('recognize', {'path': imagePath});
+      final raw =
+          await _channel.invokeListMethod<dynamic>('recognize', {'path': imagePath});
       if (raw == null) {
         throw OcrUnavailable('文字识别暂不可用，可手动添加文字编辑。');
       }
@@ -60,7 +60,8 @@ class OcrService {
         engine: Platform.isIOS ? 'iOS Vision 中文识别' : 'ML Kit 中文端侧识别',
       );
     } on PlatformException catch (e) {
-      throw OcrUnavailable('文字识别暂不可用（${e.message ?? e.code}），可手动添加文字编辑。');
+      throw OcrUnavailable(
+          '文字识别暂不可用（${e.message ?? e.code}），可手动添加文字编辑。');
     } on MissingPluginException {
       throw OcrUnavailable('文字识别暂不可用，可手动添加文字编辑。');
     }

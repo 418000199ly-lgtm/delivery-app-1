@@ -43,8 +43,7 @@ void main() {
   });
 
   test('裁剪与旋转尺寸正确', () {
-    final cropped =
-        cropImage(makePoster(), const Rect.fromLTWH(50, 50, 200, 100));
+    final cropped = cropImage(makePoster(), const Rect.fromLTWH(50, 50, 200, 100));
     expect(cropped.width, 200);
     expect(cropped.height, 100);
     final rotated = rotate90(makePoster(), clockwise: true);

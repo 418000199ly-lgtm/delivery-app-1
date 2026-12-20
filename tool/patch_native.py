@@ -50,6 +50,8 @@ def patch_ios() -> None:
     # AppDelegate（Vision OCR 通道）
     shutil.copy(ROOT / "tool/native/AppDelegate.swift",
                 ROOT / "ios/Runner/AppDelegate.swift")
+    shutil.copy(ROOT / "tool/native/SceneDelegate.swift",
+                ROOT / "ios/Runner/SceneDelegate.swift")
 
     # Info.plist：相册/相机权限文案 + 应用名
     plist = ROOT / "ios/Runner/Info.plist"

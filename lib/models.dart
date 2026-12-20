@@ -102,8 +102,8 @@ class TextLayer {
         colorValue: j['color'] as int,
         bold: j['bold'] as bool? ?? false,
         italic: j['italic'] as bool? ?? false,
-        align: TextAlign.values[
-            (j['align'] as int? ?? 0).clamp(0, TextAlign.values.length - 1)],
+        align: TextAlign.values[(j['align'] as int? ?? 0)
+            .clamp(0, TextAlign.values.length - 1)],
         rotation: (j['rotation'] as num? ?? 0).toDouble(),
         fontFamily: j['fontFamily'] as String? ?? 'sans',
         visible: j['visible'] as bool? ?? true,

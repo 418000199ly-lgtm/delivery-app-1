@@ -102,8 +102,7 @@ class _EditorPageState extends State<EditorPage> {
       _bgUi = await _toUi(_bg!);
       if (await origFile.exists()) {
         try {
-          _originalUi =
-              await _toUi(decodeOrThrow(await origFile.readAsBytes()));
+          _originalUi = await _toUi(decodeOrThrow(await origFile.readAsBytes()));
         } catch (_) {}
       }
       _layers = await _store.loadLayers(_meta.id);
@@ -181,8 +180,8 @@ class _EditorPageState extends State<EditorPage> {
 
   void _toast(String msg) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(msg), duration: const Duration(seconds: 3)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(msg), duration: const Duration(seconds: 3)));
     setState(() => _status = msg);
   }
 
@@ -193,8 +192,8 @@ class _EditorPageState extends State<EditorPage> {
     try {
       await _saveNow();
       final bgFile = await _store.backgroundFile(_meta.id);
-      final result =
-          await _ocr.recognize(bgFile.path, imageWidth: _w, imageHeight: _h);
+      final result = await _ocr.recognize(bgFile.path,
+          imageWidth: _w, imageHeight: _h);
       if (result.blocks.isEmpty) {
         _toast('未识别到文字，可手动添加文字编辑。');
         return;
@@ -250,8 +249,7 @@ class _EditorPageState extends State<EditorPage> {
           decoration: const InputDecoration(border: OutlineInputBorder()),
         ),
         actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
           FilledButton(
               onPressed: () => Navigator.pop(ctx, controller.text),
               child: const Text('确定')),
@@ -285,8 +283,7 @@ class _EditorPageState extends State<EditorPage> {
           decoration: const InputDecoration(border: OutlineInputBorder()),
         ),
         actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
           FilledButton(
               onPressed: () => Navigator.pop(ctx, controller.text),
               child: const Text('添加')),
@@ -362,8 +359,7 @@ class _EditorPageState extends State<EditorPage> {
   // ---------- 裁剪/旋转 ----------
   Future<void> _applyCrop() async {
     if (_bg == null) return;
-    final rect =
-        Rect.fromLTRB(_cropL * _w, _cropT * _h, _cropR * _w, _cropB * _h);
+    final rect = Rect.fromLTRB(_cropL * _w, _cropT * _h, _cropR * _w, _cropB * _h);
     if (rect.width < 20 || rect.height < 20) {
       _toast('裁剪区域太小。');
       return;
@@ -376,11 +372,8 @@ class _EditorPageState extends State<EditorPage> {
         l.originalRect = l.originalRect!.shift(-rect.topLeft);
       }
     }
-    _layers.removeWhere((l) =>
-        l.rect.right < 0 ||
-        l.rect.bottom < 0 ||
-        l.rect.left > _w ||
-        l.rect.top > _h);
+    _layers.removeWhere((l) => l.rect.right < 0 || l.rect.bottom < 0 ||
+        l.rect.left > _w || l.rect.top > _h);
     _cropL = 0;
     _cropT = 0;
     _cropR = 1;
@@ -416,11 +409,11 @@ class _EditorPageState extends State<EditorPage> {
     _pushHistory();
     _bg = flipHorizontal(_bg!);
     for (final l in _layers) {
-      l.rect = Rect.fromLTWH(
-          _w - l.rect.right, l.rect.top, l.rect.width, l.rect.height);
+      l.rect = Rect.fromLTWH(_w - l.rect.right, l.rect.top, l.rect.width, l.rect.height);
       if (l.originalRect != null) {
         final r = l.originalRect!;
-        l.originalRect = Rect.fromLTWH(_w - r.right, r.top, r.width, r.height);
+        l.originalRect =
+            Rect.fromLTWH(_w - r.right, r.top, r.width, r.height);
       }
     }
     await _refreshBgUi();
@@ -461,7 +454,8 @@ class _EditorPageState extends State<EditorPage> {
       canvas.save();
       canvas.translate(layer.rect.center.dx, layer.rect.center.dy);
       canvas.rotate(layer.rotation);
-      painter.paint(canvas, Offset(-layer.rect.width / 2, -painter.height / 2));
+      painter.paint(canvas,
+          Offset(-layer.rect.width / 2, -painter.height / 2));
       canvas.restore();
     }
     final picture = recorder.endRecording();
@@ -512,9 +506,7 @@ class _EditorPageState extends State<EditorPage> {
             ],
           ]),
           actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('取消')),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
             FilledButton(
                 onPressed: () => Navigator.pop(ctx, true),
                 child: const Text('导出到相册')),
@@ -559,8 +551,8 @@ class _EditorPageState extends State<EditorPage> {
           ),
           IconButton(
             tooltip: '原图对比',
-            onPressed: () => setState(() => _mode =
-                _mode == ToolMode.compare ? ToolMode.select : ToolMode.compare),
+            onPressed: () => setState(() =>
+                _mode = _mode == ToolMode.compare ? ToolMode.select : ToolMode.compare),
             icon: const Icon(Icons.compare),
           ),
           IconButton(
@@ -586,8 +578,7 @@ class _EditorPageState extends State<EditorPage> {
               Expanded(child: _buildCanvas()),
               if (_status.isNotEmpty)
                 Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                   child: Text(_status,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -724,10 +715,7 @@ class _EditorPageState extends State<EditorPage> {
                   onSelected: (_) {
                     if (ratio == null) {
                       setState(() {
-                        _cropL = 0;
-                        _cropT = 0;
-                        _cropR = 1;
-                        _cropB = 1;
+                        _cropL = 0; _cropT = 0; _cropR = 1; _cropB = 1;
                       });
                       return;
                     }
@@ -751,14 +739,10 @@ class _EditorPageState extends State<EditorPage> {
                 ),
               FilledButton(onPressed: _applyCrop, child: const Text('应用裁剪')),
             ]),
-            slider('左', _cropL,
-                (v) => setState(() => _cropL = v.clamp(0, _cropR - 0.05))),
-            slider('上', _cropT,
-                (v) => setState(() => _cropT = v.clamp(0, _cropB - 0.05))),
-            slider('右', _cropR,
-                (v) => setState(() => _cropR = v.clamp(_cropL + 0.05, 1))),
-            slider('下', _cropB,
-                (v) => setState(() => _cropB = v.clamp(_cropT + 0.05, 1))),
+            slider('左', _cropL, (v) => setState(() => _cropL = v.clamp(0, _cropR - 0.05))),
+            slider('上', _cropT, (v) => setState(() => _cropT = v.clamp(0, _cropB - 0.05))),
+            slider('右', _cropR, (v) => setState(() => _cropR = v.clamp(_cropL + 0.05, 1))),
+            slider('下', _cropB, (v) => setState(() => _cropB = v.clamp(_cropT + 0.05, 1))),
           ]),
         );
       case ToolMode.compare:
@@ -782,18 +766,9 @@ class _EditorPageState extends State<EditorPage> {
 
   Widget _buildPropertyPanel(TextLayer layer) {
     const palette = [
-      0xFF111111,
-      0xFFFFFFFF,
-      0xFFE53935,
-      0xFFFB8C00,
-      0xFFFDD835,
-      0xFF43A047,
-      0xFF1E88E5,
-      0xFF8E24AA,
-      0xFF6D4C41,
-      0xFF757575,
-      0xFFFF7D00,
-      0xFF00897B,
+      0xFF111111, 0xFFFFFFFF, 0xFFE53935, 0xFFFB8C00, 0xFFFDD835,
+      0xFF43A047, 0xFF1E88E5, 0xFF8E24AA, 0xFF6D4C41, 0xFF757575,
+      0xFFFF7D00, 0xFF00897B,
     ];
     return Container(
       constraints: const BoxConstraints(maxHeight: 250),
@@ -838,8 +813,7 @@ class _EditorPageState extends State<EditorPage> {
                   setState(() => layer.visible = !layer.visible);
                   _scheduleSave();
                 },
-                icon: Icon(
-                    layer.visible ? Icons.visibility : Icons.visibility_off)),
+                icon: Icon(layer.visible ? Icons.visibility : Icons.visibility_off)),
             IconButton(
                 tooltip: layer.locked ? '解锁' : '锁定',
                 onPressed: () {
@@ -885,57 +859,54 @@ class _EditorPageState extends State<EditorPage> {
             ),
             Text('${(layer.rotation * 180 / math.pi).round()}°'),
           ]),
-          Wrap(
-              spacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                FilterChip(
-                  label: const Text('粗体'),
-                  selected: layer.bold,
-                  onSelected: (v) {
-                    _pushHistory();
-                    setState(() => layer.bold = v);
-                    _scheduleSave();
-                  },
-                ),
-                FilterChip(
-                  label: const Text('斜体'),
-                  selected: layer.italic,
-                  onSelected: (v) {
-                    _pushHistory();
-                    setState(() => layer.italic = v);
-                    _scheduleSave();
-                  },
-                ),
-                for (final (label, align) in [
-                  ('左对齐', TextAlign.left),
-                  ('居中', TextAlign.center),
-                  ('右对齐', TextAlign.right),
-                ])
-                  ChoiceChip(
-                    label: Text(label),
-                    selected: layer.align == align,
-                    onSelected: (_) {
-                      _pushHistory();
-                      setState(() => layer.align = align);
-                      _scheduleSave();
-                    },
-                  ),
-                for (final (label, font) in [
-                  ('黑体', 'sans'),
-                  ('宋体', 'serif'),
-                  ('等宽', 'mono'),
-                ])
-                  ChoiceChip(
-                    label: Text(label),
-                    selected: layer.fontFamily == font,
-                    onSelected: (_) {
-                      _pushHistory();
-                      setState(() => layer.fontFamily = font);
-                      _scheduleSave();
-                    },
-                  ),
-              ]),
+          Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            FilterChip(
+              label: const Text('粗体'),
+              selected: layer.bold,
+              onSelected: (v) {
+                _pushHistory();
+                setState(() => layer.bold = v);
+                _scheduleSave();
+              },
+            ),
+            FilterChip(
+              label: const Text('斜体'),
+              selected: layer.italic,
+              onSelected: (v) {
+                _pushHistory();
+                setState(() => layer.italic = v);
+                _scheduleSave();
+              },
+            ),
+            for (final (label, align) in [
+              ('左对齐', TextAlign.left),
+              ('居中', TextAlign.center),
+              ('右对齐', TextAlign.right),
+            ])
+              ChoiceChip(
+                label: Text(label),
+                selected: layer.align == align,
+                onSelected: (_) {
+                  _pushHistory();
+                  setState(() => layer.align = align);
+                  _scheduleSave();
+                },
+              ),
+            for (final (label, font) in [
+              ('黑体', 'sans'),
+              ('宋体', 'serif'),
+              ('等宽', 'mono'),
+            ])
+              ChoiceChip(
+                label: Text(label),
+                selected: layer.fontFamily == font,
+                onSelected: (_) {
+                  _pushHistory();
+                  setState(() => layer.fontFamily = font);
+                  _scheduleSave();
+                },
+              ),
+          ]),
           const SizedBox(height: 6),
           Wrap(spacing: 8, children: [
             for (final c in palette)
@@ -1086,8 +1057,9 @@ class _EditorPageState extends State<EditorPage> {
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 Icon(icon,
-                    color:
-                        active ? Theme.of(context).colorScheme.primary : null),
+                    color: active
+                        ? Theme.of(context).colorScheme.primary
+                        : null),
                 Text(label,
                     style: TextStyle(
                         fontSize: 12,
@@ -1105,8 +1077,8 @@ class _EditorPageState extends State<EditorPage> {
         btn(Icons.text_fields, '添加文字', _addText),
         btn(Icons.layers, '图层', _showLayers),
         btn(Icons.brush, '手动修复', () {
-          setState(() => _mode =
-              _mode == ToolMode.brush ? ToolMode.select : ToolMode.brush);
+          setState(() =>
+              _mode = _mode == ToolMode.brush ? ToolMode.select : ToolMode.brush);
           if (_mode == ToolMode.brush) _toast('在图片上涂抹即可仿制修复背景。');
         }, active: _mode == ToolMode.brush),
         btn(Icons.crop, '裁剪', () {
@@ -1152,13 +1124,11 @@ class _CanvasPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(
-        Offset.zero & size, Paint()..color = const Color(0xFF202124));
+    canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xFF202124));
     canvas.save();
     canvas.translate(fit.origin.dx, fit.origin.dy);
     canvas.scale(fit.scale);
-    canvas.drawImage(
-        bg, Offset.zero, Paint()..filterQuality = FilterQuality.medium);
+    canvas.drawImage(bg, Offset.zero, Paint()..filterQuality = FilterQuality.medium);
     // 文字图层
     for (final layer in layers) {
       if (!layer.visible) continue;
@@ -1182,8 +1152,9 @@ class _CanvasPainter extends CustomPainter {
         final paint = Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = (selected ? 3 : 1.5) / fit.scale
-          ..color =
-              selected ? Colors.blue : Colors.orange.withValues(alpha: 0.85);
+          ..color = selected
+              ? Colors.blue
+              : Colors.orange.withValues(alpha: 0.85);
         canvas.save();
         canvas.translate(layer.rect.center.dx, layer.rect.center.dy);
         canvas.rotate(layer.rotation);
@@ -1203,8 +1174,7 @@ class _CanvasPainter extends CustomPainter {
           Rect.fromLTWH(0, 0, imageSize.width * compare, imageSize.height));
       canvas.drawImageRect(
         original!,
-        Rect.fromLTWH(
-            0, 0, original!.width.toDouble(), original!.height.toDouble()),
+        Rect.fromLTWH(0, 0, original!.width.toDouble(), original!.height.toDouble()),
         Rect.fromLTWH(0, 0, imageSize.width, imageSize.height),
         Paint(),
       );
@@ -1220,16 +1190,13 @@ class _CanvasPainter extends CustomPainter {
     }
     // 裁剪框
     if (mode == ToolMode.crop) {
-      final r = Rect.fromLTRB(
-          crop.left * imageSize.width,
-          crop.top * imageSize.height,
-          crop.right * imageSize.width,
+      final r = Rect.fromLTRB(crop.left * imageSize.width,
+          crop.top * imageSize.height, crop.right * imageSize.width,
           crop.bottom * imageSize.height);
       final dim = Paint()..color = Colors.black.withValues(alpha: 0.55);
       canvas.drawRect(Rect.fromLTWH(0, 0, imageSize.width, r.top), dim);
       canvas.drawRect(
-          Rect.fromLTWH(
-              0, r.bottom, imageSize.width, imageSize.height - r.bottom),
+          Rect.fromLTWH(0, r.bottom, imageSize.width, imageSize.height - r.bottom),
           dim);
       canvas.drawRect(Rect.fromLTWH(0, r.top, r.left, r.height), dim);
       canvas.drawRect(

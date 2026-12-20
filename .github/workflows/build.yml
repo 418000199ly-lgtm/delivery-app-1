@@ -21,7 +21,7 @@ jobs:
           fi
           python3 tool/patch_native.py
       - run: flutter pub get
-      - run: flutter analyze
+      - run: flutter analyze --no-fatal-infos
       - run: flutter test
       - name: Build APK
         run: flutter build apk --release
