@@ -323,13 +323,30 @@ double _charWidthFactor(int rune) {
 /// 粗细按笔画宽度与字号比；衬线按横竖笔画粗细差；等宽按字符列带规整度。
 EstimatedTextStyle estimateTextStyle(
     img.Image image, ui.Rect rect, String text) {
-  final bg = sampleBorderColor(image, rect);
-  final bgR = (bg >> 16) & 0xFF, bgG = (bg >> 8) & 0xFF, bgB = bg & 0xFF;
   final x0 = rect.left.floor().clamp(0, image.width - 1);
   final y0 = rect.top.floor().clamp(0, image.height - 1);
   final x1 = rect.right.ceil().clamp(0, image.width - 1);
   final y1 = rect.bottom.ceil().clamp(0, image.height - 1);
   final w = x1 - x0 + 1, h = y1 - y0 + 1;
+  // 背景取框内占比最大颜色（气泡底色），不用框外边缘，避免误判。
+  final bgBuckets = <int, List<(int, int, int)>>{};
+  for (var y = y0; y <= y1; y++) {
+    for (var x = x0; x <= x1; x++) {
+      final p = image.getPixel(x, y);
+      final c = (p.r.toInt(), p.g.toInt(), p.b.toInt());
+      final key = (c.$1 >> 5) << 6 | (c.$2 >> 5) << 3 | (c.$3 >> 5);
+      bgBuckets.putIfAbsent(key, () => []).add(c);
+    }
+  }
+  final bgMain = bgBuckets.values.reduce((a, b) => a.length >= b.length ? a : b);
+  int medOf(List<(int, int, int)> v, int i) {
+    final l = v.map((c) => i == 0 ? c.$1 : (i == 1 ? c.$2 : c.$3)).toList()..sort();
+    return l[l.length ~/ 2];
+  }
+  final bgR = medOf(bgMain, 0), bgG = medOf(bgMain, 1), bgB = medOf(bgMain, 2);
+  final bg = 0xFF000000 | (bgR << 16) | (bgG << 8) | bgB;
+  double lum(int r, int g, int b) => (0.299 * r + 0.587 * g + 0.114 * b) / 255.0;
+  final bgLum = lum(bgR, bgG, bgB);
 
   // 笔画掩膜与核心笔画像素（色差大，排除抗锯齿边缘）。
   final mask = List<bool>.filled(w * h, false);
@@ -347,7 +364,9 @@ EstimatedTextStyle estimateTextStyle(
         if (x > maxX) maxX = x;
         if (y < minY) minY = y;
         if (y > maxY) maxY = y;
-        if (d > 160) core.add((p.r.toInt(), p.g.toInt(), p.b.toInt()));
+        final pl = lum(p.r.toInt(), p.g.toInt(), p.b.toInt());
+        final coreOk = bgLum > 0.6 ? pl < bgLum - 0.28 : (bgLum < 0.4 ? pl > bgLum + 0.28 : d > 160);
+        if (d > 120 && coreOk) core.add((p.r.toInt(), p.g.toInt(), p.b.toInt()));
       }
     }
   }
@@ -360,7 +379,15 @@ EstimatedTextStyle estimateTextStyle(
       final key = (c.$1 >> 5) << 6 | (c.$2 >> 5) << 3 | (c.$3 >> 5);
       buckets.putIfAbsent(key, () => []).add(c);
     }
-    final main = buckets.values.reduce((a, b) => a.length >= b.length ? a : b);
+    final minShare = math.max(3, (core.length * 0.03).ceil());
+    final cand = buckets.values.where((b) => b.length >= minShare).toList();
+    final pool = cand.isEmpty ? buckets.values.toList() : cand;
+    double score(List<(int, int, int)> b) {
+      var ct = 0.0;
+      for (final c in b) { ct += (lum(c.$1, c.$2, c.$3) - bgLum).abs(); }
+      return b.length * (0.35 + ct / b.length);
+    }
+    final main = pool.reduce((a, b) => score(a) >= score(b) ? a : b);
     int med(List<int> v) {
       v.sort();
       return v[v.length ~/ 2];
@@ -417,8 +444,13 @@ EstimatedTextStyle estimateTextStyle(
     if (f > maxFactor) maxFactor = f;
   }
   final byWidth = maxFactor > 0 ? glyphW / maxFactor : byHeight;
-  var fontSize = byHeight * 0.65 + byWidth * 0.35;
-  fontSize = fontSize.clamp(byHeight * 0.72, byHeight * 1.18).clamp(8, 800);
+  var fontSize = byHeight * 0.45 + byWidth * 0.55;
+  fontSize = fontSize.clamp(byHeight * 0.72, byHeight * 1.10);
+  final bandLines = bands.where((b) => b >= 3).length;
+  final lineCount = math.max(1, math.max(bandLines, lines.length));
+  final capByBox = rect.height / lineCount * 1.02;
+  if (fontSize > capByBox) fontSize = capByBox;
+  fontSize = fontSize.clamp(8, 800);
 
   // 笔画宽度：横/竖游程长度的低分位（细笔画方向）。
   List<int> runs({required bool horizontal}) {
@@ -450,7 +482,7 @@ EstimatedTextStyle estimateTextStyle(
   final strokeV = pct(vRuns, 0.35); // 纵向游程 ≈ 横笔画粗
   final stroke = math.min(
       strokeH == 0 ? strokeV : strokeH, strokeV == 0 ? strokeH : strokeV);
-  final bold = stroke > 0 && stroke / fontSize > 0.115;
+  final bold = stroke > 0 && stroke / fontSize > 0.13;
 
   // 字体近似：等宽（纯 ASCII/数字且列带数与字符数吻合）优先；
   // 衬线（横竖笔画粗细差大）；其余黑体。

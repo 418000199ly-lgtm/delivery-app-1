@@ -108,4 +108,32 @@ void main() {
     expect(st.fontSize, inInclusiveRange(75, 125));
     expect(st.bold, isFalse);
   });
+
+  test('回归：白底黑字小字不采成黄色且字号不放大', () {
+    // 灰底 + 白气泡 + 黑色小字笔画（两行，字面高约20px≈28号字）+ 黄色噪声
+    final image = img.Image(width: 800, height: 300);
+    img.fill(image, color: img.ColorRgb8(237, 237, 237));
+    img.fillRect(image, x1: 50, y1: 50, x2: 750, y2: 170, color: img.ColorRgb8(255, 255, 255));
+    for (var line = 0; line < 2; line++) {
+      final y = 75 + line * 45;
+      for (var i = 0; i < 12; i++) {
+        final x = 80 + i * 34;
+        img.fillRect(image, x1: x, y1: y, x2: x + 3, y2: y + 20, color: img.ColorRgb8(17, 17, 17));
+        img.fillRect(image, x1: x, y1: y, x2: x + 24, y2: y + 3, color: img.ColorRgb8(17, 17, 17));
+        img.fillRect(image, x1: x, y1: y + 17, x2: x + 24, y2: y + 20, color: img.ColorRgb8(17, 17, 17));
+      }
+    }
+    // 黄色噪声像素（浅色低对比，必须剔除）
+    for (var i = 0; i < 400; i++) {
+      image.setPixelRgb(60 + (i * 37) % 680, 55 + (i * 53) % 110, 255, 235, 120);
+    }
+    final st = estimateTextStyle(image, const Rect.fromLTWH(70, 65, 520, 95), '在的父皇有什么要我办的');
+    // 颜色接近黑色，绝不是黄色
+    expect((st.colorValue >> 16) & 0xFF, lessThan(70));
+    expect((st.colorValue >> 8) & 0xFF, lessThan(70));
+    expect(st.colorValue & 0xFF, lessThan(70));
+    // 字号接近28号小字，不放大（上限为单行框高约48）
+    expect(st.fontSize, inInclusiveRange(18, 48));
+    expect(st.bold, isFalse);
+  });
 }
