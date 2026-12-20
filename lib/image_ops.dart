@@ -358,7 +358,7 @@ EstimatedTextStyle estimateTextStyle(
       final d = (p.r.toInt() - bgR).abs() +
           (p.g.toInt() - bgG).abs() +
           (p.b.toInt() - bgB).abs();
-      if (d > 80) {
+      if (d > 80 && (lum(p.r.toInt(), p.g.toInt(), p.b.toInt()) - bgLum).abs() > 0.16) {
         mask[y * w + x] = true;
         if (x < minX) minX = x;
         if (x > maxX) maxX = x;
@@ -446,7 +446,7 @@ EstimatedTextStyle estimateTextStyle(
   final byWidth = maxFactor > 0 ? glyphW / maxFactor : byHeight;
   var fontSize = byHeight * 0.45 + byWidth * 0.55;
   fontSize = fontSize.clamp(byHeight * 0.72, byHeight * 1.10);
-  final bandLines = bands.where((b) => b >= 3).length;
+  final bandLines = bands.where((b) => b >= 8 && b >= lineGlyphH * 0.5).length;
   final lineCount = math.max(1, math.max(bandLines, lines.length));
   final capByBox = rect.height / lineCount * 1.02;
   if (fontSize > capByBox) fontSize = capByBox;
