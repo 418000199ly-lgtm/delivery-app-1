@@ -203,14 +203,17 @@ class _EditorPageState extends State<EditorPage> {
       _layers.removeWhere((l) => l.source == 'ocr' && !l.repaired);
       for (final b in result.blocks) {
         final rect = b.rect;
-        final bgColor = sampleBorderColor(_bg!, rect);
-        final textColor = sampleTextColor(_bg!, rect, bgColor);
+        // 默认沿用原字样式：字号/颜色/字体/粗细/斜体自动估算填入。
+        final style = estimateTextStyle(_bg!, rect, b.text);
         _layers.add(TextLayer(
           id: newId(),
           text: b.text,
           rect: rect,
-          fontSize: (rect.height * 0.82).clamp(10, 400),
-          colorValue: textColor,
+          fontSize: style.fontSize,
+          colorValue: style.colorValue,
+          bold: style.bold,
+          italic: style.italic,
+          fontFamily: style.fontFamily,
           source: 'ocr',
           confidence: b.confidence,
           originalRect: rect,
@@ -238,22 +241,51 @@ class _EditorPageState extends State<EditorPage> {
 
   Future<void> _editText(TextLayer layer) async {
     final controller = TextEditingController(text: layer.text);
+    final fontLabel = switch (layer.fontFamily) {
+      'serif' => '宋体',
+      'mono' => '等宽',
+      _ => '黑体',
+    };
+    final hex =
+        '#${(layer.colorValue & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
     final result = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
         title: const Text('修改文字'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLines: 4,
-          decoration: const InputDecoration(border: OutlineInputBorder()),
-        ),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(
+            controller: controller,
+            autofocus: true,
+            maxLines: 4,
+            onChanged: (_) => setLocal(() {}),
+            decoration: const InputDecoration(border: OutlineInputBorder()),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(10),
+            color: layer.color.computeLuminance() > 0.6
+                ? const Color(0xFF333333)
+                : const Color(0xFFF5F5F5),
+            child: Text(
+              controller.text.isEmpty ? '预览' : controller.text,
+              style: _styleFor(layer, (28 / layer.fontSize).clamp(0.05, 2)),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '默认沿用原字：字号 ${layer.fontSize.round()} · 颜色 $hex · $fontLabel${layer.bold ? ' · 粗体' : ''}${layer.italic ? ' · 斜体' : ''}',
+            style: const TextStyle(fontSize: 12, color: Colors.grey),
+          ),
+        ]),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
           FilledButton(
               onPressed: () => Navigator.pop(ctx, controller.text),
               child: const Text('确定')),
         ],
+        ),
       ),
     );
     if (result == null) return;
@@ -765,11 +797,12 @@ class _EditorPageState extends State<EditorPage> {
   }
 
   Widget _buildPropertyPanel(TextLayer layer) {
-    const palette = [
+    final palette = <int>{
+      layer.colorValue,
       0xFF111111, 0xFFFFFFFF, 0xFFE53935, 0xFFFB8C00, 0xFFFDD835,
       0xFF43A047, 0xFF1E88E5, 0xFF8E24AA, 0xFF6D4C41, 0xFF757575,
       0xFFFF7D00, 0xFF00897B,
-    ];
+    }.toList();
     return Container(
       constraints: const BoxConstraints(maxHeight: 250),
       child: SingleChildScrollView(
@@ -830,9 +863,9 @@ class _EditorPageState extends State<EditorPage> {
             const Text('字号'),
             Expanded(
               child: Slider(
-                value: layer.fontSize.clamp(8, 300),
+                value: layer.fontSize.clamp(8, math.max(300, layer.fontSize * 1.5)),
                 min: 8,
-                max: 300,
+                max: math.max(300, layer.fontSize * 1.5),
                 onChangeStart: (_) => _pushHistory(),
                 onChanged: (v) => setState(() {
                   layer.fontSize = v;

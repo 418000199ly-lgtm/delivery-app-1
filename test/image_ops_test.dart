@@ -73,4 +73,39 @@ void main() {
     expect(back.rect, rect);
     expect(back.source, 'ocr');
   });
+
+  // 模拟数字笔画：字面高 72px（约 100 号字），三位数字。
+  img.Image makeDigits({required int stroke, required img.Color color}) {
+    final image = img.Image(width: 400, height: 300);
+    img.fill(image, color: img.ColorRgb8(255, 255, 255));
+    for (var i = 0; i < 3; i++) {
+      final x = 60 + i * 62;
+      // 竖笔画 + 横笔画，模拟数字骨架（模拟数据）
+      img.fillRect(image, x1: x, y1: 100, x2: x + stroke, y2: 172, color: color);
+      img.fillRect(image, x1: x, y1: 100, x2: x + 44, y2: 100 + stroke, color: color);
+      img.fillRect(image, x1: x, y1: 172 - stroke, x2: x + 44, y2: 172, color: color);
+    }
+    return image;
+  }
+
+  test('估算原字样式：红色粗体数字字号颜色粗细', () {
+    final src = makeDigits(stroke: 15, color: img.ColorRgb8(220, 30, 30));
+    final st = estimateTextStyle(
+        src, const Rect.fromLTWH(55, 95, 200, 82), '128');
+    // 颜色接近原红色
+    expect((st.colorValue >> 16) & 0xFF, greaterThan(190));
+    expect((st.colorValue >> 8) & 0xFF, lessThan(70));
+    // 字号接近 100（72/0.72），容差 25%
+    expect(st.fontSize, inInclusiveRange(75, 125));
+    expect(st.bold, isTrue);
+  });
+
+  test('估算原字样式：黑色细体不误判粗体', () {
+    final src = makeDigits(stroke: 6, color: img.ColorRgb8(15, 15, 15));
+    final st = estimateTextStyle(
+        src, const Rect.fromLTWH(55, 95, 200, 82), '128');
+    expect((st.colorValue >> 16) & 0xFF, lessThan(60));
+    expect(st.fontSize, inInclusiveRange(75, 125));
+    expect(st.bold, isFalse);
+  });
 }
