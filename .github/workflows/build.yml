@@ -1,0 +1,67 @@
+name: build
+
+on:
+  push:
+    branches: [main, image-text-editor]
+  workflow_dispatch:
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Scaffold platforms if missing
+        run: |
+          if [ ! -d android ]; then
+            flutter create . --platforms=android,ios --project-name image_text_editor --org com.example
+          fi
+          python3 tool/patch_native.py
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - name: Build APK
+        run: flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image-text-editor-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Scaffold platforms if missing
+        run: |
+          if [ ! -d ios ]; then
+            flutter create . --platforms=android,ios --project-name image_text_editor --org com.example
+          fi
+          python3 tool/patch_native.py
+      - run: flutter pub get
+      - name: Build unsigned iOS app
+        run: flutter build ios --release --no-codesign
+      - name: Package TrollStore IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          # 静态框架不得出现在 Frameworks（巨魔 ldid 签名会失败）
+          find Payload -name "*.framework" -type d | while read -r fw; do
+            bin="$fw/$(basename "$fw" .framework)"
+            if [ -f "$bin" ] && file "$bin" | grep -q "current ar archive"; then
+              echo "移除静态框架: $fw"
+              rm -rf "$fw"
+            fi
+          done
+          zip -qry image-text-editor-trollstore.ipa Payload
+          unzip -l image-text-editor-trollstore.ipa | head -50
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image-text-editor-ipa
+          path: image-text-editor-trollstore.ipa

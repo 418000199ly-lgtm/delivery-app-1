@@ -1,0 +1,292 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:image/image.dart' as img;
+
+/// 背景修复三档。
+enum RepairMode { solid, diffusion, texture }
+
+extension RepairModeLabel on RepairMode {
+  String get label => switch (this) {
+        RepairMode.solid => '纯色填充',
+        RepairMode.diffusion => '邻域扩散',
+        RepairMode.texture => '纹理修补',
+      };
+}
+
+img.Image decodeOrThrow(Uint8List bytes) {
+  final decoded = img.decodeImage(bytes);
+  if (decoded == null) throw const FormatException('无法解码图片');
+  return img.bakeOrientation(decoded);
+}
+
+Uint8List encodePng(img.Image image) =>
+    Uint8List.fromList(img.encodePng(image));
+
+/// 采样区域边缘主色（中位色），返回 ARGB。
+int sampleBorderColor(img.Image image, ui.Rect rect) {
+  final x0 = rect.left.floor().clamp(0, image.width - 1);
+  final y0 = rect.top.floor().clamp(0, image.height - 1);
+  final x1 = rect.right.ceil().clamp(0, image.width - 1);
+  final y1 = rect.bottom.ceil().clamp(0, image.height - 1);
+  final rs = <int>[], gs = <int>[], bs = <int>[];
+  void add(int x, int y) {
+    final p = image.getPixel(x, y);
+    rs.add(p.r.toInt());
+    gs.add(p.g.toInt());
+    bs.add(p.b.toInt());
+  }
+
+  final stepX = math.max(1, (x1 - x0) ~/ 40);
+  final stepY = math.max(1, (y1 - y0) ~/ 40);
+  for (var x = x0; x <= x1; x += stepX) {
+    if (y0 > 0) add(x, y0 - 1);
+    if (y1 < image.height - 1) add(x, y1 + 1);
+  }
+  for (var y = y0; y <= y1; y += stepY) {
+    if (x0 > 0) add(x0 - 1, y);
+    if (x1 < image.width - 1) add(x1 + 1, y);
+  }
+  if (rs.isEmpty) return 0xFFFFFFFF;
+  int median(List<int> v) {
+    v.sort();
+    return v[v.length ~/ 2];
+  }
+
+  return 0xFF000000 | (median(rs) << 16) | (median(gs) << 8) | median(bs);
+}
+
+/// 采样区域内与背景差异最大的主色（估算原字颜色）。
+int sampleTextColor(img.Image image, ui.Rect rect, int bgArgb) {
+  final bgR = (bgArgb >> 16) & 0xFF;
+  final bgG = (bgArgb >> 8) & 0xFF;
+  final bgB = bgArgb & 0xFF;
+  final x0 = rect.left.floor().clamp(0, image.width - 1);
+  final y0 = rect.top.floor().clamp(0, image.height - 1);
+  final x1 = rect.right.ceil().clamp(0, image.width - 1);
+  final y1 = rect.bottom.ceil().clamp(0, image.height - 1);
+  var best = 0xFF111111;
+  var bestDist = 0;
+  final step = math.max(1, ((x1 - x0) * (y1 - y0)) ~/ 4000);
+  var i = 0;
+  for (var y = y0; y <= y1; y++) {
+    for (var x = x0; x <= x1; x++, i++) {
+      if (i % step != 0) continue;
+      final p = image.getPixel(x, y);
+      final d = (p.r.toInt() - bgR).abs() +
+          (p.g.toInt() - bgG).abs() +
+          (p.b.toInt() - bgB).abs();
+      if (d > bestDist) {
+        bestDist = d;
+        best =
+            0xFF000000 | (p.r.toInt() << 16) | (p.g.toInt() << 8) | p.b.toInt();
+      }
+    }
+  }
+  return bestDist < 60 ? 0xFF111111 : best;
+}
+
+/// 对 [rect] 区域做背景修复，返回新图（不改入参）。
+/// [expand] 为掩膜膨胀像素。
+img.Image repairRegion(
+    img.Image src, ui.Rect rect, RepairMode mode, int expand) {
+  final image = img.Image.from(src);
+  final x0 = (rect.left.floor() - expand).clamp(0, image.width - 1);
+  final y0 = (rect.top.floor() - expand).clamp(0, image.height - 1);
+  final x1 = (rect.right.ceil() + expand).clamp(0, image.width - 1);
+  final y1 = (rect.bottom.ceil() + expand).clamp(0, image.height - 1);
+  final w = x1 - x0 + 1;
+  final h = y1 - y0 + 1;
+  if (w <= 0 || h <= 0) return image;
+  final bg = sampleBorderColor(src, rect);
+  final bgR = (bg >> 16) & 0xFF, bgG = (bg >> 8) & 0xFF, bgB = bg & 0xFF;
+
+  // 文字掩膜：与背景色差大的像素；膨胀一圈覆盖抗锯齿边缘。
+  var mask = List<bool>.filled(w * h, false);
+  for (var y = 0; y < h; y++) {
+    for (var x = 0; x < w; x++) {
+      final p = src.getPixel(x0 + x, y0 + y);
+      final d = (p.r.toInt() - bgR).abs() +
+          (p.g.toInt() - bgG).abs() +
+          (p.b.toInt() - bgB).abs();
+      mask[y * w + x] = d > 70;
+    }
+  }
+  // 若掩膜几乎为空（背景复杂/色差小），整框修复。
+  final covered = mask.where((e) => e).length;
+  if (covered < w * h * 0.01) {
+    mask = List<bool>.filled(w * h, true);
+  } else {
+    final dilate = math.max(1, expand);
+    final m2 = List<bool>.from(mask);
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        if (!mask[y * w + x]) continue;
+        for (var dy = -dilate; dy <= dilate; dy++) {
+          for (var dx = -dilate; dx <= dilate; dx++) {
+            final nx = x + dx, ny = y + dy;
+            if (nx >= 0 && nx < w && ny >= 0 && ny < h) m2[ny * w + nx] = true;
+          }
+        }
+      }
+    }
+    mask = m2;
+  }
+
+  switch (mode) {
+    case RepairMode.solid:
+      for (var y = 0; y < h; y++) {
+        for (var x = 0; x < w; x++) {
+          if (mask[y * w + x]) {
+            image.setPixelRgb(x0 + x, y0 + y, bgR, bgG, bgB);
+          }
+        }
+      }
+    case RepairMode.diffusion:
+      _diffusionFill(image, src, mask, x0, y0, w, h);
+    case RepairMode.texture:
+      _textureFill(image, src, mask, x0, y0, w, h, bgR, bgG, bgB);
+  }
+  return image;
+}
+
+/// 邻域扩散（Telea 思想的简化多轮扩散）：从掩膜边缘向内逐层平均填充。
+void _diffusionFill(img.Image image, img.Image src, List<bool> mask, int x0,
+    int y0, int w, int h) {
+  final known = List<bool>.generate(w * h, (i) => !mask[i]);
+  // 区域外像素视为已知来源，通过边界采样参与。
+  var remaining = mask.where((e) => e).length;
+  var guard = 0;
+  while (remaining > 0 && guard++ < w + h + 50) {
+    final filledNow = <int>[];
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        final i = y * w + x;
+        if (known[i]) continue;
+        var r = 0, g = 0, b = 0, n = 0;
+        for (final (dx, dy) in const [(1, 0), (-1, 0), (0, 1), (0, -1)]) {
+          final nx = x + dx, ny = y + dy;
+          if (nx < 0 || nx >= w || ny < 0 || ny >= h) {
+            final px = (x0 + nx).clamp(0, src.width - 1);
+            final py = (y0 + ny).clamp(0, src.height - 1);
+            final p = src.getPixel(px, py);
+            r += p.r.toInt();
+            g += p.g.toInt();
+            b += p.b.toInt();
+            n++;
+          } else if (known[ny * w + nx]) {
+            final p = image.getPixel(x0 + nx, y0 + ny);
+            r += p.r.toInt();
+            g += p.g.toInt();
+            b += p.b.toInt();
+            n++;
+          }
+        }
+        if (n > 0) {
+          image.setPixelRgb(x0 + x, y0 + y, r ~/ n, g ~/ n, b ~/ n);
+          filledNow.add(i);
+        }
+      }
+    }
+    if (filledNow.isEmpty) break;
+    for (final i in filledNow) {
+      known[i] = true;
+      remaining--;
+    }
+  }
+}
+
+/// 纹理修补：把掩膜区上方/下方同宽纹理块平移覆盖，再扩散羽化边缘。
+void _textureFill(img.Image image, img.Image src, List<bool> mask, int x0,
+    int y0, int w, int h, int bgR, int bgG, int bgB) {
+  // 优先取区域正上方同尺寸块，不够则取下方，再不够纯色。
+  int? srcY;
+  if (y0 - h >= 0) {
+    srcY = y0 - h;
+  } else if (y0 + 2 * h <= src.height) {
+    srcY = y0 + h;
+  }
+  for (var y = 0; y < h; y++) {
+    for (var x = 0; x < w; x++) {
+      if (!mask[y * w + x]) continue;
+      if (srcY != null) {
+        final p = src.getPixel(x0 + x, srcY + y);
+        image.setPixelRgb(
+            x0 + x, y0 + y, p.r.toInt(), p.g.toInt(), p.b.toInt());
+      } else {
+        image.setPixelRgb(x0 + x, y0 + y, bgR, bgG, bgB);
+      }
+    }
+  }
+  // 边缘羽化：掩膜边界像素与邻域平均一次。
+  final copy = img.Image.from(image);
+  for (var y = 1; y < h - 1; y++) {
+    for (var x = 1; x < w - 1; x++) {
+      if (!mask[y * w + x]) continue;
+      var r = 0, g = 0, b = 0;
+      for (final (dx, dy) in const [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)]) {
+        final p = copy.getPixel(x0 + x + dx, y0 + y + dy);
+        r += p.r.toInt();
+        g += p.g.toInt();
+        b += p.b.toInt();
+      }
+      image.setPixelRgb(x0 + x, y0 + y, r ~/ 5, g ~/ 5, b ~/ 5);
+    }
+  }
+}
+
+/// 手动修补画笔：在 [center]（图片坐标）画半径 [radius] 的圆，
+/// 颜色取圆环邻域平均色，模拟仿制修复。
+img.Image manualBrush(img.Image src, ui.Offset center, double radius) {
+  final image = img.Image.from(src);
+  final cx = center.dx.round(), cy = center.dy.round();
+  final r = radius.round().clamp(2, 400);
+  final rs = <int>[], gs = <int>[], bs = <int>[];
+  for (var a = 0; a < 36; a++) {
+    final ang = a * math.pi / 18;
+    final x = (cx + math.cos(ang) * (r + 4)).round();
+    final y = (cy + math.sin(ang) * (r + 4)).round();
+    if (x < 0 || y < 0 || x >= src.width || y >= src.height) continue;
+    final p = src.getPixel(x, y);
+    rs.add(p.r.toInt());
+    gs.add(p.g.toInt());
+    bs.add(p.b.toInt());
+  }
+  if (rs.isEmpty) return image;
+  int median(List<int> v) {
+    v.sort();
+    return v[v.length ~/ 2];
+  }
+
+  final fr = median(rs), fg = median(gs), fb = median(bs);
+  for (var y = cy - r; y <= cy + r; y++) {
+    for (var x = cx - r; x <= cx + r; x++) {
+      if (x < 0 || y < 0 || x >= image.width || y >= image.height) continue;
+      final d = math.sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy));
+      if (d > r) continue;
+      if (d > r - 2) {
+        // 边缘羽化
+        final p = src.getPixel(x, y);
+        image.setPixelRgb(x, y, (fr + p.r.toInt()) ~/ 2,
+            (fg + p.g.toInt()) ~/ 2, (fb + p.b.toInt()) ~/ 2);
+      } else {
+        image.setPixelRgb(x, y, fr, fg, fb);
+      }
+    }
+  }
+  return image;
+}
+
+img.Image cropImage(img.Image src, ui.Rect rect) {
+  final x = rect.left.floor().clamp(0, src.width - 1);
+  final y = rect.top.floor().clamp(0, src.height - 1);
+  final w = rect.width.floor().clamp(1, src.width - x);
+  final h = rect.height.floor().clamp(1, src.height - y);
+  return img.copyCrop(src, x: x, y: y, width: w, height: h);
+}
+
+img.Image rotate90(img.Image src, {required bool clockwise}) =>
+    img.copyRotate(src, angle: clockwise ? 90 : -90);
+
+img.Image flipHorizontal(img.Image src) => img.flipHorizontal(src);
