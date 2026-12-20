@@ -96,6 +96,7 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: SimulatedBillPage()));
     expect(find.textContaining('模拟样例 / 非真实交易凭证'), findsWidgets);
     expect(find.textContaining('不代表任何真实交易'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('导出模拟样例到相册'), 300);
     expect(find.text('导出模拟样例到相册'), findsOneWidget);
   });
 }
