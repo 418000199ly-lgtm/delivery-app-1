@@ -2,9 +2,7 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:image/image.dart' as img;
 import 'package:image_text_editor/bill_fields.dart';
-import 'package:image_text_editor/image_ops.dart';
 import 'package:image_text_editor/ocr_service.dart';
 import 'package:image_text_editor/simulated_bill.dart';
 
