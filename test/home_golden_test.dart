@@ -27,7 +27,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('图片文字编辑器'), findsWidgets);
     expect(find.text('从相册导入'), findsOneWidget);
-    await expectLater(
-        find.byType(MaterialApp), matchesGoldenFile('goldens/home.png'));
+    if (File(fontPath).existsSync()) {
+      await expectLater(
+          find.byType(MaterialApp), matchesGoldenFile('goldens/home.png'));
+    }
   });
 }
