@@ -12,6 +12,7 @@ import 'bill_fields.dart';
 import 'image_ops.dart';
 import 'models.dart';
 import 'ocr_service.dart';
+import 'pipeline.dart';
 import 'project_store.dart';
 
 enum ToolMode { select, brush, crop, compare }
@@ -50,6 +51,8 @@ class _EditorPageState extends State<EditorPage> {
   RepairMode _repairMode = RepairMode.diffusion;
   double _repairExpand = 3;
   double _brushRadius = 40;
+  double? _guideX;
+  double? _guideY;
   double _compare = 0.5;
   // 视口变换
   double _zoom = 1;
@@ -62,11 +65,9 @@ class _EditorPageState extends State<EditorPage> {
   Rect _layerRectStart = Rect.zero;
   // 裁剪（比例 0..1）
   double _cropL = 0, _cropT = 0, _cropR = 1, _cropB = 1;
-  // 账单字段（识别为支付账单时非空）：只查看/定位/脱敏，不改证明信息。
+  // 账单字段（识别为支付账单时非空）：只查看/定位，不改证明信息。
   List<BillField> _billFields = [];
   String? _billSelectedKey;
-  MaskMode _maskMode = MaskMode.mosaic;
-  final Set<String> _maskedKeys = {};
 
   final List<_Snapshot> _undo = [];
   final List<_Snapshot> _redo = [];
@@ -234,9 +235,8 @@ class _EditorPageState extends State<EditorPage> {
       }
       _billFields = extractBillFields(result.blocks);
       _billSelectedKey = null;
-      _maskedKeys.clear();
       if (_billFields.isNotEmpty) {
-        _toast('已识别为支付账单，提取 ${_billFields.length} 个字段。点字段可定位，可打码脱敏；证明信息不可修改。');
+        _toast('已识别为支付账单，提取 ${_billFields.length} 个字段。点字段可定位查看；证明信息不可修改。');
       } else {
         _toast('${result.engine}：识别到 ${result.blocks.length} 处文字，点选即可修改。');
       }
@@ -267,7 +267,7 @@ class _EditorPageState extends State<EditorPage> {
 
   Future<void> _editText(TextLayer layer) async {
     if (_isProofLayer(layer)) {
-      _toast('这是账单证明信息，不能修改；可打码、模糊或遮挡脱敏。');
+      _toast('这是账单证明信息，不能修改。');
       return;
     }
     final controller = TextEditingController(text: layer.text);
@@ -322,12 +322,13 @@ class _EditorPageState extends State<EditorPage> {
     _pushHistory();
     await _ensureRepaired(layer);
     layer.text = result;
-    // 按新文本长度微调框宽，避免溢出裁切。
-    final estWidth = layer.fontSize * 0.62 * math.max(1, result.length);
-    if (estWidth > layer.rect.width) {
-      layer.rect = Rect.fromLTWH(layer.rect.left, layer.rect.top,
-          math.min(estWidth, _w - layer.rect.left), layer.rect.height);
-    }
+    // 流水线重写：按原框宽自适应字号（变长缩小、变短保持原字号），
+    // 位置/颜色/字体/粗细沿用原字样式。
+    final baseRect = layer.originalRect ?? layer.rect;
+    layer.fontSize = fitFontSize(
+        originalFontSize: layer.fontSize,
+        boxWidth: baseRect.width,
+        newText: result);
     setState(() {});
     _scheduleSave();
   }
@@ -373,7 +374,7 @@ class _EditorPageState extends State<EditorPage> {
 
   Future<void> _deleteLayer(TextLayer layer, {required bool repair}) async {
     if (_isProofLayer(layer)) {
-      _toast('账单证明信息不能删除改值，请用字段打码脱敏。');
+      _toast('账单证明信息不能删除改值。');
       return;
     }
     _pushHistory();
@@ -395,48 +396,6 @@ class _EditorPageState extends State<EditorPage> {
     await _ensureRepaired(layer);
     _toast('已用${_repairMode.label}修复该文字区域背景。');
     _scheduleSave();
-  }
-
-  // ---------- 账单字段脱敏 ----------
-  Future<void> _maskField(BillField field) async {
-    if (_bg == null) return;
-    _pushHistory();
-    _bg = maskRegion(_bg!, field.valueRect, _maskMode);
-    _maskedKeys.add(field.key);
-    _billSelectedKey = field.key;
-    _ensureDesensitizedMark();
-    await _refreshBgUi();
-    _scheduleSave();
-    _toast('已对「${field.label}」${_maskMode.label}，原图保留，导出为脱敏处理版本。');
-  }
-
-  Future<void> _maskSensitive() async {
-    if (_bg == null) return;
-    _pushHistory();
-    for (final f in _billFields.where((f) => f.sensitive)) {
-      _bg = maskRegion(_bg!, f.valueRect, _maskMode);
-      _maskedKeys.add(f.key);
-    }
-    _ensureDesensitizedMark();
-    await _refreshBgUi();
-    _scheduleSave();
-    _toast('已隐藏交易单号、商户单号等隐私字段，导出为脱敏处理版本。');
-  }
-
-  /// 脱敏版明确标记：顶部加「脱敏处理版本」文字层，导出保留。
-  void _ensureDesensitizedMark() {
-    if (_layers.any((l) => l.source == 'mark')) return;
-    final fs = (_w / 22).clamp(24, 90).toDouble();
-    _layers.add(TextLayer(
-      id: newId(),
-      text: '脱敏处理版本',
-      rect: Rect.fromLTWH(_w * 0.04, _h * 0.015, fs * 6.2, fs * 1.4),
-      fontSize: fs,
-      colorValue: 0xFFD32F2F,
-      bold: true,
-      source: 'mark',
-      repaired: true,
-    ));
   }
 
   Future<void> _addWatermark() async {
@@ -769,8 +728,17 @@ class _EditorPageState extends State<EditorPage> {
           if (_draggingLayer && _selected != null && d.pointerCount == 1) {
             final p = _toImage(d.localFocalPoint, size);
             final delta = p - _layerDragStart;
+            final moved = _layerRectStart.shift(delta);
+            final snapped = snapRect(
+              moved,
+              Size(_w.toDouble(), _h.toDouble()),
+              [for (final l in _layers) if (l.id != _selected!.id) l.rect],
+              threshold: 14 / _fit(size).scale.clamp(0.2, 4),
+            );
             setState(() {
-              _selected!.rect = _layerRectStart.shift(delta);
+              _selected!.rect = snapped.rect;
+              _guideX = snapped.guideX;
+              _guideY = snapped.guideY;
             });
             return;
           }
@@ -782,6 +750,8 @@ class _EditorPageState extends State<EditorPage> {
         onScaleEnd: (_) {
           if (_draggingLayer || _mode == ToolMode.brush) _scheduleSave();
           _draggingLayer = false;
+          _guideX = null;
+          _guideY = null;
           setState(() {});
         },
         child: CustomPaint(
@@ -797,6 +767,8 @@ class _EditorPageState extends State<EditorPage> {
             compare: _compare,
             crop: Rect.fromLTRB(_cropL, _cropT, _cropR, _cropB),
             styleFor: _styleFor,
+            guideX: _guideX,
+            guideY: _guideY,
             highlightRect: () {
               for (final f in _billFields) {
                 if (f.key == _billSelectedKey) return f.valueRect;
@@ -1197,18 +1169,9 @@ class _EditorPageState extends State<EditorPage> {
             const Icon(Icons.receipt_long, size: 18),
             const SizedBox(width: 6),
             const Expanded(
-              child: Text('账单字段（点选定位，证明信息不可修改，可脱敏）',
+              child: Text('账单字段（点选定位查看，证明信息不可修改）',
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
             ),
-            for (final m in MaskMode.values)
-              Padding(
-                padding: const EdgeInsets.only(left: 4),
-                child: ChoiceChip(
-                  label: Text(m.label, style: const TextStyle(fontSize: 12)),
-                  selected: _maskMode == m,
-                  onSelected: (_) => setState(() => _maskMode = m),
-                ),
-              ),
           ]),
         ),
         Flexible(
@@ -1221,13 +1184,9 @@ class _EditorPageState extends State<EditorPage> {
                   selected: f.key == _billSelectedKey,
                   title: Text(f.label, style: const TextStyle(fontSize: 13)),
                   subtitle: Text(
-                    _maskedKeys.contains(f.key) ? '已脱敏' : f.value,
+                    f.value,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                  ),
-                  trailing: FilledButton.tonal(
-                    onPressed: _busy ? null : () => _maskField(f),
-                    child: Text(_maskMode.label),
                   ),
                   onTap: () => setState(() => _billSelectedKey = f.key),
                 ),
@@ -1237,14 +1196,6 @@ class _EditorPageState extends State<EditorPage> {
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
           child: Row(children: [
-            Expanded(
-              child: FilledButton.icon(
-                onPressed: _busy ? null : _maskSensitive,
-                icon: const Icon(Icons.visibility_off),
-                label: const Text('一键隐藏隐私字段'),
-              ),
-            ),
-            const SizedBox(width: 8),
             OutlinedButton.icon(
               onPressed: _addWatermark,
               icon: const Icon(Icons.water_drop_outlined),
@@ -1320,6 +1271,8 @@ class _CanvasPainter extends CustomPainter {
     required this.crop,
     required this.styleFor,
     this.highlightRect,
+    this.guideX,
+    this.guideY,
   });
   final ui.Image bg;
   final ui.Image? original;
@@ -1332,6 +1285,8 @@ class _CanvasPainter extends CustomPainter {
   final Rect crop;
   final TextStyle Function(TextLayer, double) styleFor;
   final Rect? highlightRect;
+  final double? guideX;
+  final double? guideY;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1431,6 +1386,16 @@ class _CanvasPainter extends CustomPainter {
             ..style = PaintingStyle.stroke
             ..strokeWidth = 3 / fit.scale
             ..color = Colors.white);
+    }
+    // 吸附辅助线
+    final guidePaint = Paint()
+      ..color = const Color(0xFFFF4081)
+      ..strokeWidth = 1.2 / fit.scale;
+    if (guideX != null) {
+      canvas.drawLine(Offset(guideX!, 0), Offset(guideX!, imageSize.height), guidePaint);
+    }
+    if (guideY != null) {
+      canvas.drawLine(Offset(0, guideY!), Offset(imageSize.width, guideY!), guidePaint);
     }
     canvas.restore();
   }

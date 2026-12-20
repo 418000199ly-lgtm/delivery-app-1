@@ -12,7 +12,7 @@ OcrBlock b(String text, double x, double y, double w, double h) =>
     OcrBlock(text: text, rect: Rect.fromLTWH(x, y, w, h));
 
 /// 按用户账单截图（1284×2778）同版式构造 OCR 块，验证字段提取。
-/// 只验证提取与脱敏，不改任何证明信息。
+/// 只验证提取，不改任何证明信息。
 List<OcrBlock> billBlocks() => [
       b('全部账单', 980, 180, 240, 60),
       b('艾润物联-停车王', 430, 540, 430, 64),
@@ -67,30 +67,6 @@ void main() {
     expect(fields, isEmpty);
   });
 
-  test('打码/模糊/遮挡改变字段区域且不改原图', () {
-    final src = img.Image(width: 400, height: 200);
-    img.fill(src, color: img.ColorRgb8(255, 255, 255));
-    for (var x = 60; x < 340; x += 8) {
-      for (var y = 80; y < 120; y++) {
-        src.setPixelRgb(x, y, 0, 0, 0);
-      }
-    }
-    const rect = Rect.fromLTWH(60, 80, 280, 40);
-    for (final mode in MaskMode.values) {
-      final out = maskRegion(src, rect, mode);
-      var changed = 0;
-      for (var y = 80; y < 120; y++) {
-        for (var x = 60; x < 340; x++) {
-          final a = src.getPixel(x, y);
-          final c = out.getPixel(x, y);
-          if (a.r != c.r || a.g != c.g || a.b != c.b) changed++;
-        }
-      }
-      expect(changed, greaterThan(500), reason: '$mode 应改变区域像素');
-      // 原图入参不被改动。
-      expect(src.getPixel(60, 80).r, 0);
-    }
-  });
 
   testWidgets('模拟账单模板明显标注非真实凭证', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: SimulatedBillPage()));

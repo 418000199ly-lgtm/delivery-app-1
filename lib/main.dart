@@ -193,7 +193,7 @@ class _HomePageState extends State<HomePage> {
             ),
             const SizedBox(height: 8),
             const Text(
-              '上传后自动识别文字。普通照片、海报可改字；支付账单自动提取字段，可打码脱敏，证明信息不可修改。原图只读不被覆盖。',
+              '上传后自动识别文字。普通照片、海报可改字；支付账单自动提取字段供查看定位，证明信息不可修改。原图只读不被覆盖。',
               style: TextStyle(fontSize: 12, color: Colors.grey),
             ),
           ]),

@@ -2,7 +2,7 @@ import 'dart:ui';
 
 import 'ocr_service.dart';
 
-/// 账单结构化字段（仅用于查看、定位与脱敏处理，不提供改值功能）。
+/// 账单结构化字段（仅用于查看与定位，不提供改值功能）。
 class BillField {
   BillField({
     required this.key,
