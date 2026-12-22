@@ -15,6 +15,8 @@ class TextLayer {
     this.align = TextAlign.left,
     this.rotation = 0,
     this.fontFamily = 'sans',
+    this.weight = 400,
+    this.letterSpacing = 0,
     this.visible = true,
     this.locked = false,
     this.source = 'manual',
@@ -33,6 +35,8 @@ class TextLayer {
   TextAlign align;
   double rotation; // 弧度
   String fontFamily;
+  int weight; // 400/600/800
+  double letterSpacing;
   bool visible;
   bool locked;
   String source; // ocr / manual
@@ -54,6 +58,8 @@ class TextLayer {
         align: align,
         rotation: rotation,
         fontFamily: fontFamily,
+        weight: weight,
+        letterSpacing: letterSpacing,
         visible: visible,
         locked: locked,
         source: source,
@@ -73,6 +79,8 @@ class TextLayer {
         'align': align.index,
         'rotation': rotation,
         'fontFamily': fontFamily,
+        'weight': weight,
+        'letterSpacing': letterSpacing,
         'visible': visible,
         'locked': locked,
         'source': source,
@@ -106,6 +114,8 @@ class TextLayer {
             .clamp(0, TextAlign.values.length - 1)],
         rotation: (j['rotation'] as num? ?? 0).toDouble(),
         fontFamily: j['fontFamily'] as String? ?? 'sans',
+        weight: j['weight'] as int? ?? ((j['bold'] as bool? ?? false) ? 800 : 400),
+        letterSpacing: (j['letterSpacing'] as num? ?? 0).toDouble(),
         visible: j['visible'] as bool? ?? true,
         locked: j['locked'] as bool? ?? false,
         source: j['source'] as String? ?? 'manual',

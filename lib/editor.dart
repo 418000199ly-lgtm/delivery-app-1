@@ -228,6 +228,8 @@ class _EditorPageState extends State<EditorPage> {
           bold: style.bold,
           italic: style.italic,
           fontFamily: style.fontFamily,
+          weight: style.weight,
+          letterSpacing: style.letterSpacing,
           source: 'ocr',
           confidence: b.confidence,
           originalRect: rect,
@@ -515,7 +517,12 @@ class _EditorPageState extends State<EditorPage> {
     return TextStyle(
       fontSize: l.fontSize * scale,
       color: l.color,
-      fontWeight: l.bold ? FontWeight.bold : FontWeight.normal,
+      fontWeight: switch (l.weight) {
+        >= 700 => FontWeight.w800,
+        >= 550 => FontWeight.w600,
+        _ => l.bold ? FontWeight.bold : FontWeight.normal,
+      },
+      letterSpacing: l.letterSpacing * scale,
       fontStyle: l.italic ? FontStyle.italic : FontStyle.normal,
       fontFamily: switch (l.fontFamily) {
         'serif' => 'serif',
@@ -976,7 +983,7 @@ class _EditorPageState extends State<EditorPage> {
               selected: layer.bold,
               onSelected: (v) {
                 _pushHistory();
-                setState(() => layer.bold = v);
+                setState(() { layer.bold = v; layer.weight = v ? 800 : 400; });
                 _scheduleSave();
               },
             ),

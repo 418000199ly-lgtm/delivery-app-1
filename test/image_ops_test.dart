@@ -136,4 +136,58 @@ void main() {
     expect(st.fontSize, inInclusiveRange(18, 48));
     expect(st.bold, isFalse);
   });
+
+  // 汉字笔画模拟：字面高 45px ≈ 50 号字（0.90em），四字。
+  img.Image makeCjk({required img.Color bg, required img.Color fg, int gap = 50, int stroke = 5}) {
+    final image = img.Image(width: 500, height: 200);
+    img.fill(image, color: bg);
+    for (var i = 0; i < 4; i++) {
+      final x = 60 + i * gap;
+      img.fillRect(image, x1: x, y1: 70, x2: x + stroke, y2: 115, color: fg);
+      img.fillRect(image, x1: x, y1: 70, x2: x + 40, y2: 70 + stroke, color: fg);
+      img.fillRect(image, x1: x, y1: 90, x2: x + 40, y2: 90 + stroke, color: fg);
+      img.fillRect(image, x1: x, y1: 115 - stroke, x2: x + 40, y2: 115, color: fg);
+      img.fillRect(image, x1: x + 40 - stroke, y1: 70, x2: x + 40, y2: 115, color: fg);
+    }
+    return image;
+  }
+
+  test('回归：汉字字号按0.90em校准不估大', () {
+    final src = makeCjk(bg: img.ColorRgb8(255, 255, 255), fg: img.ColorRgb8(20, 20, 20));
+    final st = estimateTextStyle(src, const Rect.fromLTWH(50, 60, 260, 70), '模拟海报');
+    expect(st.fontSize, inInclusiveRange(42, 60));
+    expect((st.colorValue >> 16) & 0xFF, lessThan(70));
+  });
+
+  test('回归：红底白字采白不采红', () {
+    final src = makeCjk(bg: img.ColorRgb8(200, 30, 30), fg: img.ColorRgb8(255, 255, 255));
+    final st = estimateTextStyle(src, const Rect.fromLTWH(50, 60, 260, 70), '模拟海报');
+    expect((st.colorValue >> 16) & 0xFF, greaterThan(220));
+    expect((st.colorValue >> 8) & 0xFF, greaterThan(220));
+    expect(st.fontSize, inInclusiveRange(42, 60));
+  });
+
+  test('回归：橙字白底同亮度彩字能分离', () {
+    final src = makeCjk(bg: img.ColorRgb8(255, 255, 255), fg: img.ColorRgb8(245, 130, 20));
+    final st = estimateTextStyle(src, const Rect.fromLTWH(50, 60, 260, 70), '模拟海报');
+    expect((st.colorValue >> 16) & 0xFF, greaterThan(200));
+    expect((st.colorValue >> 8) & 0xFF, inInclusiveRange(90, 175));
+    expect(st.colorValue & 0xFF, lessThan(80));
+  });
+
+  test('回归：框内彩色图标块不劫持文字颜色', () {
+    final src = makeCjk(bg: img.ColorRgb8(255, 255, 255), fg: img.ColorRgb8(20, 20, 20));
+    // 左侧实心绿色图标块（模拟数据）
+    img.fillRect(src, x1: 8, y1: 68, x2: 48, y2: 118, color: img.ColorRgb8(0, 180, 60));
+    final st = estimateTextStyle(src, const Rect.fromLTWH(0, 60, 320, 70), '模拟海报');
+    expect((st.colorValue >> 8) & 0xFF, lessThan(80));
+    expect(st.fontSize, inInclusiveRange(38, 62));
+  });
+
+  test('回归：海报大字距能估出', () {
+    final src = makeCjk(bg: img.ColorRgb8(30, 30, 60), fg: img.ColorRgb8(255, 215, 0), gap: 95);
+    final st = estimateTextStyle(src, const Rect.fromLTWH(50, 60, 400, 70), '模拟海报');
+    expect(st.letterSpacing, greaterThan(8));
+    expect((st.colorValue >> 16) & 0xFF, greaterThan(220));
+  });
 }
